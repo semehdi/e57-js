@@ -93,9 +93,12 @@ void E57Reader::mReadScan(int64_t scanIdx, int64_t ptsSize, ScanPromiseSig<Point
     if (!pointsData || !dataReader)
         throw std::runtime_error("Scan reader not initialized for index " + std::to_string(scanIdx));
 
-    eps.vec.reserve(ptsSize);
-
     const CoordinatesSystem scanSystem = this->ScanCoordinatesSystem(scanIdx);
+
+    PointStandardizedFieldsAvailable fields = scanHeader.pointFields;
+    if (transform && scanSystem == CoordinatesSystem::SPHERICAL)
+        fields.cartesianXField = fields.cartesianYField = fields.cartesianZField = true;
+    eps.arrays.reserve(fields, ptsSize);
 
     int64_t count = 0;
     uint64_t size = 0;
@@ -112,7 +115,7 @@ void E57Reader::mReadScan(int64_t scanIdx, int64_t ptsSize, ScanPromiseSig<Point
                 point.transform(scanHeader.pose);
             }
 
-            eps.vec.emplace_back(point);
+            eps.arrays.emplace_back(point);
             this->mReadPtsCount[scanIdx]++;
             if (++count >= ptsSize) break;
         }
@@ -121,13 +124,35 @@ void E57Reader::mReadScan(int64_t scanIdx, int64_t ptsSize, ScanPromiseSig<Point
     eps.success = true;
 }
 
+static emscripten::val pointArraysToJS(PointArrays& arrays)
+{
+    using emscripten::val;
+    val result = val::object();
+    result.set("count", static_cast<double>(arrays.count));
+#define X(T, JS, name, flag)                                                              \
+    if (arrays.name) {                                                                    \
+        val bytes = val::take_ownership(EmPromise::arrayView<uint8_t>(                    \
+            reinterpret_cast<uint8_t*>(arrays.name),                                      \
+            static_cast<int32_t>(arrays.count * sizeof(T))));                             \
+        val array = val::global(#JS).new_(bytes["buffer"], bytes["byteOffset"],           \
+                                          static_cast<double>(arrays.count));             \
+        array.set("free", bytes["free"]);                                                 \
+        array.set("_bytes", bytes);                                                       \
+        result.set(#name, array);                                                         \
+        arrays.name = nullptr;                                                            \
+    }
+    POINT_FIELDS(X)
+#undef X
+    return result;
+}
+
 emscripten::val E57Reader::ReadScanSync(int64_t scanIdx, int64_t ptsSize, bool transform)
 {
     ScanPromiseSig<Point> eps{ nullptr };
     mReadScan(scanIdx, ptsSize, eps, transform);
     if (!eps.success)
         throw std::runtime_error(eps.error);
-    return emscripten::val(std::move(eps.vec));
+    return pointArraysToJS(eps.arrays);
 }
 
 emscripten::val E57Reader::ReadScan(int64_t scanIdx, int64_t ptsSize, bool transform)
@@ -151,7 +176,7 @@ emscripten::val E57Reader::ReadScan(int64_t scanIdx, int64_t ptsSize, bool trans
         (void*)(+[](void* arg) {
             auto* eps = static_cast<ScanPromiseSig<Point>*>(arg);
             if (eps->success) {
-                eps->promise->resolve(emscripten::val(std::move(eps->vec)));
+                eps->promise->resolve(pointArraysToJS(eps->arrays));
             } else {
                 eps->promise->reject(eps->error);
             }
@@ -252,9 +277,13 @@ void E57Reader::mMakeScanReader(int64_t scanIdx, int64_t chunkSize)
         }
     }
 
+    // Staging buffer sized to one chunk (one read() per chunk). For a full-scan read
+    // it is capped, since reading stops at the end of the scan anyway.
     Data3D scanHeader = this->GetData3DHeader(scanIdx);
+    const int64_t bufferSize = chunkSize < scanHeader.pointCount ? chunkSize : std::min<int64_t>(chunkSize, 1 << 16);
+    scanHeader.pointCount = std::max<int64_t>(bufferSize, 1);
     this->mScanDataPoints[scanIdx] = new Data3DPointsDouble(scanHeader);
-    auto reader = this->mReader->SetUpData3DPointsData(scanIdx, chunkSize, *this->mScanDataPoints[scanIdx]);
+    auto reader = this->mReader->SetUpData3DPointsData(scanIdx, scanHeader.pointCount, *this->mScanDataPoints[scanIdx]);
     if (!reader)
         throw std::runtime_error("Cannot set up scan reader at index " + std::to_string(scanIdx));
     this->mScanReaders[scanIdx] = reader;
@@ -286,10 +315,20 @@ void E57Reader::mDestroyScanReader(int64_t scanIdx)
         readerIt->second->close();
 }
 
+void E57Reader::Close()
+{
+    for (auto& [key, ptr] : this->mScanDataPoints)
+        if (ptr != nullptr) delete ptr;
+    this->mScanDataPoints.clear();
+    this->mScanReaders.clear();
+
+    if (this->mReader->IsOpen()) this->mReader->Close();
+}
+
 E57Reader::~E57Reader()
 {
     for (auto& [key, ptr] : this->mScanDataPoints)
-        delete ptr;
+        if (ptr != nullptr) delete ptr;
 
     if (this->mReader->IsOpen()) this->mReader->Close();
     delete this->mReader;

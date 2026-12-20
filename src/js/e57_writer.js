@@ -1,4 +1,5 @@
 import { E57 } from "./e57_init.js"
+import { keepAlive } from "./utils.js"
 
 import path from "path"
 import fs from "fs"
@@ -15,8 +16,8 @@ import sharp from "sharp"
  *     E57.LibE57.Image2DType.ImageJPEG,
  *     E57.LibE57.Image2DProjection.ProjectionVisual
  * )
- * image.setName("Front camera")
- * image.setRotation(w, x, y, z)
+ * image.SetName("Front camera")
+ * image.SetRotation(w, x, y, z)
  * await writer.AddImage(image)
  */
 export class E57WriterImage
@@ -35,11 +36,29 @@ export class E57WriterImage
     }
 
     /**
+     * Creates an `E57WriterImage` from a `Uint8Array` instead of a file path.
+     * Use this in the browser or any context where the file system is unavailable.
+     *
+     * @param {Uint8Array} buffer          - Raw image bytes.
+     * @param {number}     imageType       - `Image2DType` enum value.
+     * @param {number}     imageProjection - `Image2DProjection` enum value.
+     * @returns {E57WriterImage}
+     */
+    static FromBuffer(buffer, imageType, imageProjection)
+    {
+        const img = new E57WriterImage(null, imageType, imageProjection);
+        img._buffer = buffer;
+        img._width = null;
+        img._height = null;
+        return img;
+    }
+
+    /**
      * Returns the source image path.
      *
      * @returns {string}
      */
-    getPath()
+    GetPath()
     {
         return this._imgPath;
     }
@@ -47,7 +66,7 @@ export class E57WriterImage
     /**
      * @param {string} imgPath
      */
-    setPath(imgPath)
+    SetPath(imgPath)
     {
         this._imgPath = imgPath;
     }
@@ -57,7 +76,7 @@ export class E57WriterImage
      *
      * @returns {number}
      */
-    getType()
+    GetType()
     {
         return this._imgType
     }
@@ -65,7 +84,7 @@ export class E57WriterImage
     /**
      * @param {number} imgType - `Image2DType` enum value.
      */
-    setType(imgType)
+    SetType(imgType)
     {
         this._imgType = imgType;
     }
@@ -75,7 +94,7 @@ export class E57WriterImage
      *
      * @returns {number}
      */
-    getProjection()
+    GetProjection()
     {
         return this._imgProjection;
     }
@@ -83,19 +102,55 @@ export class E57WriterImage
     /**
      * @param {number} imgProjection - `Image2DProjection` enum value.
      */
-    setProjection(imgProjection)
+    SetProjection(imgProjection)
     {
         this._imgProjection = imgProjection;
     }
 
     /**
-     * Returns the raw sharp metadata for the source image.
+     * Resolves image dimensions, using the environment-appropriate API.
+     * In the browser, uses `createImageBitmap`; in Node.js, uses `sharp`.
+     * The result is cached after the first call.
      *
-     * @returns {Promise<import('sharp').Metadata>}
+     * @returns {Promise<{width: number, height: number}>}
      */
-    getMetadata()
+    _resolveMetadata()
     {
-        return sharp(this._imgPath).metadata();
+        if (this._width != null && this._height != null)
+            return Promise.resolve({ width: this._width, height: this._height });
+
+        if (this._metadataPromise) return this._metadataPromise;
+
+        if (typeof window !== 'undefined') {
+            this._metadataPromise = this.GetBuffer().then(buf => {
+                const blob = new Blob([buf])
+                return createImageBitmap(blob).then(bitmap => {
+                    const meta = { width: bitmap.width, height: bitmap.height }
+                    bitmap.close()
+                    this._width  = meta.width
+                    this._height = meta.height
+                    return meta
+                })
+            })
+        } else {
+            this._metadataPromise = this.GetBuffer().then(buf => sharp(buf).metadata()).then(meta => {
+                this._width  = meta.width
+                this._height = meta.height
+                return meta
+            })
+        }
+
+        return this._metadataPromise;
+    }
+
+    /**
+     * Returns image metadata. Uses `sharp` in Node.js and `createImageBitmap` in the browser.
+     *
+     * @returns {Promise<{width: number, height: number}>}
+     */
+    GetMetadata()
+    {
+        return this._resolveMetadata();
     }
 
     /**
@@ -103,28 +158,25 @@ export class E57WriterImage
      *
      * @returns {Promise<[number, number]>}
      */
-    async getDimensions()
+    GetDimensions()
     {
-        const meta = await sharp(this._imgPath).metadata();
-        return [meta.width, meta.height];
+        return this._resolveMetadata().then(meta => [meta.width, meta.height]);
     }
 
     /**
      * @returns {Promise<number>} Width in pixels.
      */
-    async getWidth()
+    GetWidth()
     {
-        const meta = await sharp(this._imgPath).metadata();
-        return meta.width;
+        return this._resolveMetadata().then(meta => meta.width);
     }
 
     /**
      * @returns {Promise<number>} Height in pixels.
      */
-    async getHeight()
+    GetHeight()
     {
-        const meta = await sharp(this._imgPath).metadata();
-        return meta.height;
+        return this._resolveMetadata().then(meta => meta.height);
     }
 
     /**
@@ -132,7 +184,7 @@ export class E57WriterImage
      *
      * @returns {object}
      */
-    getPose()
+    GetPose()
     {
         return this._imageHeader.pose;
     }
@@ -140,7 +192,7 @@ export class E57WriterImage
     /**
      * @param {object} imgPose - `RigidBodyTransform` value.
      */
-    setPose(imgPose)
+    SetPose(imgPose)
     {
         this._imageHeader.pose = imgPose;
     }
@@ -148,7 +200,7 @@ export class E57WriterImage
     /**
      * @returns {string}
      */
-    getName()
+    GetName()
     {
         return this._imageHeader.name;
     }
@@ -156,7 +208,7 @@ export class E57WriterImage
     /**
      * @param {string} imgName
      */
-    setName(imgName)
+    SetName(imgName)
     {
         this._imageHeader.name = imgName;
     }
@@ -164,7 +216,7 @@ export class E57WriterImage
     /**
      * @returns {string}
      */
-    getGuid()
+    GetGuid()
     {
         return this._imageHeader.guid;
     }
@@ -172,7 +224,7 @@ export class E57WriterImage
     /**
      * @param {string} imgGuid
      */
-    setGuid(imgGuid)
+    SetGuid(imgGuid)
     {
         this._imageHeader.guid = imgGuid;
     }
@@ -182,7 +234,7 @@ export class E57WriterImage
      *
      * @returns {object} `ImageHeader` struct from libE57Format.
      */
-    getHeader()
+    GetHeader()
     {
         return this._imageHeader;
     }
@@ -192,20 +244,27 @@ export class E57WriterImage
      *
      * @param {object} imgHeader - `ImageHeader` struct from libE57Format.
      */
-    setHeader(imgHeader)
+    SetHeader(imgHeader)
     {
+        this._imageHeader.delete();
         this._imageHeader = imgHeader;
     }
 
     /**
      * Reads the source image from disk and returns its bytes as a `Uint8Array`.
      *
-     * @returns {Promise<Uint8Array>}
+     * @returns {Uint8Array}
      */
-    async getBuffer()
+    GetBufferSync()
     {
-        const buffer = await fs.promises.readFile(this.getPath());
-        return new Uint8Array(buffer);
+        if (this._buffer) return this._buffer;
+        return new Uint8Array(fs.readFileSync(this.GetPath()));
+    }
+
+    GetBuffer()
+    {
+        if (this._buffer) return Promise.resolve(this._buffer);
+        return fs.promises.readFile(this.GetPath()).then(buf => new Uint8Array(buf));
     }
 
     /**
@@ -215,7 +274,7 @@ export class E57WriterImage
      * @param {number} y
      * @param {number} z
      */
-    setTrasnlation(x, y ,z)
+    SetTranslation(x, y ,z)
     {
         this._imageHeader.pose.translation.x = x;
         this._imageHeader.pose.translation.y = y;
@@ -230,12 +289,76 @@ export class E57WriterImage
      * @param {number} y
      * @param {number} z
      */
-    setRotation(w, x, y, z)
+    SetRotation(w, x, y, z)
     {
         this._imageHeader.pose.rotation.w = w;
         this._imageHeader.pose.rotation.x = x;
         this._imageHeader.pose.rotation.y = y;
         this._imageHeader.pose.rotation.z = z;
+    }
+
+    /**
+     * Frees the underlying Emscripten `ImageHeader` C++ object.
+     * Call this once the image has been written and is no longer needed.
+     */
+    Destroy()
+    {
+        this._imageHeader.delete()
+        this._imageHeader = null
+        this._buffer = null
+    }
+}
+
+/**
+ * Holds the header and points for a single 3D scan to be written to an E57 file.
+ *
+ * Pass an instance of this class to `E57Writer.AddScan()` or `E57Writer.AddScanSync()`.
+ */
+export class E57WriterScan
+{
+    constructor()
+    {
+        this._header = new E57.LibE57.Data3D();
+        this._points = [];
+    }
+
+    GetHeader() 
+    { 
+        return this._header; 
+    }
+
+    SetHeader(header) 
+    { 
+        if (this._header)
+            this._header.delete(); 
+        this._header = header; 
+    }
+
+    GetPoints() 
+    { 
+        return this._points; 
+    }
+    
+    AddPoint(point)
+    {
+        if (this._points)
+            this._points.push(point);
+    }
+
+    Destroy()
+    {
+        if (this._header)
+        {
+            this._header.delete();
+            this._header = null;
+        }
+        
+        for (const pt of this._points)
+        {
+            if (pt)
+                pt.delete();
+        }
+        this._points = [];
     }
 }
 
@@ -258,31 +381,34 @@ export class E57Writer
      *
      * @param {string} filePath - Absolute or relative path for the output `.e57` file.
      */
-    constructor(filePath)
+    constructor(filePath, toBuffer = false)
     {
-        const absInputPath = path.resolve(filePath);
-        const inputFilePath = path.join(E57.RootDir, absInputPath);
-        this.writer = new E57.LibE57.E57Writer(inputFilePath);
+        const guid = crypto.randomUUID();
+        this._bufferFileMemFSFilePath = "/" + guid + ".e57";
+        const inputFilePath = toBuffer ? this._bufferFileMemFSFilePath : path.join(E57.RootDir, path.resolve(filePath));
+        this._writer = new E57.LibE57.E57Writer(inputFilePath);
+        this._toBuffer = toBuffer;
     }
 
     /**
-     * Reads the image buffer from disk and writes it to the E57 file synchronously.
-     * Blocks until the write is complete. Width and height must be provided since
-     * there is no synchronous image metadata API available in JS.
+     * Creates an `E57Writer` that writes entirely to the Emscripten in-memory
+     * filesystem instead of a file on disk. Call `Close()` when done — it will
+     * return the completed file as a `Uint8Array`.
      *
-     * @param {E57WriterImage} image  - The image to write.
-     * @param {number}         width  - Image width in pixels.
-     * @param {number}         height - Image height in pixels.
-     * @returns {number} Number of bytes written.
+     * Useful in browser environments or any context where writing to disk is not
+     * possible or desirable.
+     *
+     * @returns {E57Writer}
+     *
+     * @example
+     * await E57.Init()
+     * const writer = E57Writer.ToBuffer()
+     * writer.AddScanSync(header, points)
+     * const bytes = writer.Close() // Uint8Array containing the full E57 file
      */
-    AddImageSync(image, width, height)
+    static ToBuffer()
     {
-        const buffer     = fs.readFileSync(image.getPath());
-        const bufferData = new Uint8Array(buffer);
-        return Number(this.writer.AddImageSync(
-            image.getHeader(), image.getType(), image.getProjection(),
-            0, bufferData, bufferData.length, width, height
-        ));
+        return new E57Writer("", true);
     }
 
     /**
@@ -292,17 +418,13 @@ export class E57Writer
      * @param {E57WriterImage} image - The image to write.
      * @returns {Promise<number>} Resolves with the number of bytes written.
      */
-    async AddImage(image)
+    AddImage(image)
     {
-        const [buffer, meta] = await Promise.all([
-            image.getBuffer(),
-            sharp(image.getPath()).metadata()
-        ]);
-        const bufferData = new Uint8Array(buffer);
-        return this.writer.AddImage(
-            image.getHeader(), image.getType(), image.getProjection(),
-            0, bufferData, bufferData.length, meta.width, meta.height
-        ).then(Number);
+        return Promise.all([image.GetBuffer(), image.GetMetadata()])
+            .then(([bufferData, meta]) => keepAlive(this._writer.AddImage(
+                image.GetHeader(), image.GetType(), image.GetProjection(),
+                0, bufferData, bufferData.length, meta.width, meta.height
+            )).then(Number));
     }
 
     /**
@@ -312,9 +434,11 @@ export class E57Writer
      * @param {object[]} points     - Array of `Point` objects.
      * @returns {number} Zero-based index assigned to the new scan.
      */
-    AddScanSync(scanHeader, points)
+    AddScanSync(scan)
     {
-        return Number(this.writer.AddScanSync(scanHeader, points));
+        const header = scan.GetHeader();
+        const points = scan.GetPoints();
+        return Number(this._writer.AddScanSync(header, points));
     }
 
     /**
@@ -325,17 +449,49 @@ export class E57Writer
      * @param {object[]} points     - Array of `Point` objects.
      * @returns {Promise<number>} Resolves with the zero-based index assigned to the new scan.
      */
-    AddScan(scanHeader, points)
+    AddScan(scan)
     {
-        return this.writer.AddScan(scanHeader, points).then(Number);
+        const header = scan.GetHeader();
+        const pts    = scan.GetPoints();
+        return keepAlive(this._writer.AddScan(header, pts)).then(Number);
     }
 
     /**
-     * Flushes and closes the file. Must be called after all scans and images
-     * have been added.
+     * Flushes all pending data, finalises the E57 structure, and closes the
+     * underlying writer. Must be called after all scans and images have been added.
+     *
+     * When the writer was created with `E57Writer.ToBuffer()`, `Close()` reads the
+     * completed file from the Emscripten in-memory filesystem and returns it as a
+     * `Uint8Array` — no file is written to disk. In all other cases the return
+     * value is `undefined`.
+     *
+     * @returns {Uint8Array|undefined} The raw E57 bytes when using `ToBuffer()`,
+     *   otherwise `undefined`.
+     *
+     * @example
+     * // file on disk
+     * const writer = new E57Writer('output.e57')
+     * writer.AddScanSync(header, points)
+     * writer.Close()
+     *
+     * @example
+     * // in-memory buffer
+     * const writer = E57Writer.ToBuffer()
+     * writer.AddScanSync(header, points)
+     * const bytes = writer.Close() // Uint8Array
      */
     Close()
     {
-        this.writer.Close();
+        if (this._writer)
+        {
+            this._writer.Close();
+            this._writer.delete();
+        }
+        
+        if (this._toBuffer) {
+            const bytes = E57.LibE57.FS.readFile(this._bufferFileMemFSFilePath);
+            E57.LibE57.FS.unlink(this._bufferFileMemFSFilePath);
+            return bytes;
+        }
     }
 }

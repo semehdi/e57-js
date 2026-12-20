@@ -1,7 +1,7 @@
-#include <emscripten.h>
-#include <emscripten/bind.h>
 #include <unordered_map>
 
+#include "emscripten.h"
+#include "emscripten/bind.h"
 #include "E57Exception.h"
 #include "E57Format.h"
 #include "E57SimpleData.h"
@@ -33,9 +33,9 @@ EMSCRIPTEN_BINDINGS(e57) {
         .value("TypeCompressedVector", NodeType::TypeCompressedVector)
         .value("TypeInteger", NodeType::TypeInteger)
         .value("TypeScaledInteger", NodeType::TypeScaledInteger)
-        .value("TypeFloat", NodeType::TypeScaledInteger)
-        .value("TypeString", NodeType::TypeScaledInteger)
-        .value("TypeBlob", NodeType::TypeScaledInteger);
+        .value("TypeFloat", NodeType::TypeFloat)
+        .value("TypeString", NodeType::TypeString)
+        .value("TypeBlob", NodeType::TypeBlob);
 
     enum_<FloatPrecision>("FloatPrecision", enum_value_type::number)
         .value("PrecisionSingle", FloatPrecision::PrecisionSingle)
@@ -677,7 +677,8 @@ EMSCRIPTEN_BINDINGS(e57) {
         .function("ReadScanSync", &E57Reader::ReadScanSync)
         .function("ReadImage", &E57Reader::ReadImage)
         .function("ReadImageSync", &E57Reader::ReadImageSync)
-        .function("ScanCoordinatesSystem", &E57Reader::ScanCoordinatesSystem);
+        .function("ScanCoordinatesSystem", &E57Reader::ScanCoordinatesSystem)
+        .function("Close", &E57Reader::Close);
 
     class_<E57Writer>("E57Writer")
         .constructor<const std::string&>()
