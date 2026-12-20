@@ -58,7 +58,8 @@ console.log(`This scan has ${header.pointCount} points`)
 // Read all points at once
 const points = await scan.ReadScan()
 
-for (let i = 0; i < points.size(); i++) {
+// e57-js >= 1.2.0: use `points.count` (versions < 1.2.0: `points.size()`)
+for (let i = 0; i < points.count; i++) {
     const pt = points.get(i)
     console.log(pt.cartesianX, pt.cartesianY, pt.cartesianZ)
 }
@@ -73,7 +74,8 @@ Reading millions of points all at once can use a lot of memory. Use `ScanPoints`
 
 ```js
 await scan.ScanPoints(1000, (chunk) => {
-    for (let i = 0; i < chunk.size(); i++) {
+    // e57-js >= 1.2.0: use `chunk.count` (versions < 1.2.0: `chunk.size()`)
+    for (let i = 0; i < chunk.count; i++) {
         const pt = chunk.get(i)
         // process pt...
     }

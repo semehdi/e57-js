@@ -28,7 +28,7 @@ template <typename T>
 struct ScanPromiseSig
 {
     EmPromise*         promise;
-    std::vector<T>     vec;
+    PointArrays        arrays;
     std::string        error;
     bool               success = false;
 };
@@ -109,11 +109,12 @@ public:
      * to start over from the beginning.
      *
      * I/O runs on a detached pthread. The Promise resolves on the main runtime
-     * thread with a `VectorPoint` (Emscripten-bound `std::vector<Point>`).
+     * thread with `{ count, <field>: TypedArray, ... }`: one zero-copy typed
+     * array per point field present in the scan, named like the `Point` members.
      *
      * @param scanIdx  Zero-based scan index.
      * @param ptsSize  Maximum number of points to read in this call.
-     * @return JS Promise that resolves with a `VectorPoint`, or rejects with
+     * @return JS Promise that resolves with the typed arrays, or rejects with
      *         an error string if `ptsSize < 0`.
      */
     emscripten::val ReadScan(int64_t scanIdx, int64_t ptsSize, bool transform = true);
@@ -126,7 +127,7 @@ public:
      *
      * @param scanIdx  Zero-based scan index.
      * @param ptsSize  Maximum number of points to read.
-     * @return `VectorPoint` (Emscripten-bound `std::vector<Point>`).
+     * @return `{ count, <field>: TypedArray, ... }` (see `ReadScan`).
      * @throws std::runtime_error if `ptsSize < 0`.
      */
     emscripten::val ReadScanSync(int64_t scanIdx, int64_t ptsSize, bool transform = true);

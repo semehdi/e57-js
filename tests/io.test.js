@@ -421,7 +421,7 @@ describe('SimpleWriter', () => {
         let expectedIndex = 0
 
         scan.ScanPoints(chunkSize, (chunk) => {
-            const size = Number(chunk.size())
+            const size = Number(chunk.count)
             assert.ok(size > 0)
             assert.ok(size <= chunkSize)
 
@@ -480,25 +480,25 @@ describe('SimpleWriter', () => {
 
         let total0 = 0
         reader.GetScan(0).ScanPoints(100, (chunk) => {
-            for (let i = 0; i < chunk.size(); i++) {
+            for (let i = 0; i < chunk.count; i++) {
                 const pt = chunk.get(i)
                 assert.equal(Number(pt.cartesianX), total0 + i)
                 assert.equal(Number(pt.cartesianY), 0)
                 assert.equal(Number(pt.cartesianZ), 0)
             }
-            total0 += chunk.size()
+            total0 += chunk.count
         })
         assert.equal(total0, numPoints)
 
         let total1 = 0
         reader.GetScan(1).ScanPoints(100, (chunk) => {
-            for (let i = 0; i < chunk.size(); i++) {
+            for (let i = 0; i < chunk.count; i++) {
                 const pt = chunk.get(i)
                 assert.equal(Number(pt.cartesianX), 0)
                 assert.equal(Number(pt.cartesianY), total1 + i)
                 assert.equal(Number(pt.cartesianZ), 0)
             }
-            total1 += chunk.size()
+            total1 += chunk.count
         })
         assert.equal(total1, numPoints)
         reader.Close()

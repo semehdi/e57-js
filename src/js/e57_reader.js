@@ -4,6 +4,19 @@ import { keepAlive } from "./utils.js"
 import path from "path"
 import fs from "fs"
 
+// Adds get(i) (builds a `{ cartesianX, ... }` object for point `i`) and delete() (frees the WASM memory
+// right away instead of waiting for the GC) to the typed arrays returned by ReadScan.
+function withGet(arrays) {
+    const fields = Object.keys(arrays).filter((name) => ArrayBuffer.isView(arrays[name]))
+    arrays.get = (i) => {
+        const pt = {}
+        for (const name of fields) pt[name] = arrays[name][i]
+        return pt
+    }
+    arrays.delete = () => { for (const name of fields) arrays[name].free() }
+    return arrays
+}
+
 /**
  * Represents a single 3D scan inside an E57 file.
  *
@@ -42,7 +55,7 @@ export class E57ReaderScan {
     /**
      * Reads all points in this scan.
      *
-     * @returns {Promise<Point[]>} Resolves with the full array of `Point` objects.
+     * @returns {Promise<{count: number, get: function(number): object, [field: string]: TypedArray}>} Resolves with one typed array per point field.
      */
     ReadScan(transform = true)
     {
@@ -52,7 +65,7 @@ export class E57ReaderScan {
     /**
      * Reads all points in this scan synchronously. Blocks until complete.
      *
-     * @returns {VectorPoint}
+     * @returns {{count: number, get: function(number): object, [field: string]: TypedArray}}
      */
     ReadScanSync(transform = true)
     {
@@ -63,23 +76,27 @@ export class E57ReaderScan {
     /**
      * Reads up to `ptsCount` points starting from the current read position.
      *
+     * Resolves with `{ count, get(i), cartesianX, cartesianY, ..., colorRed, timeStamp, ... }`:
+     * one typed array per field present in the scan, named like the `Point` fields.
+     * Arrays view WASM memory and are freed on GC or via `.free()`.
+     *
      * @param {number} ptsCount - Maximum number of points to read.
-     * @returns {Promise<VectorPoint>} Resolves with a `VectorPoint`.
+     * @returns {Promise<{count: number, get: function(number): object, [field: string]: TypedArray}>}
      */
     ReadPoints(ptsCount, transform = true)
     {
-        return keepAlive(this.e57Reader.ReadScan(this.scanIdx, ptsCount, transform));
+        return keepAlive(this.e57Reader.ReadScan(this.scanIdx, ptsCount, transform)).then(withGet);
     }
 
     /**
      * Reads up to `ptsCount` points synchronously. Blocks until complete.
      *
      * @param {number} ptsCount - Maximum number of points to read.
-     * @returns {VectorPoint}
+     * @returns {{count: number, get: function(number): object, [field: string]: TypedArray}}
      */
     ReadPointsSync(ptsCount, transform = true)
     {
-        return this.e57Reader.ReadScanSync(this.scanIdx, ptsCount, transform);
+        return withGet(this.e57Reader.ReadScanSync(this.scanIdx, ptsCount, transform));
     }
 
     /**
@@ -89,16 +106,16 @@ export class E57ReaderScan {
      * with `undefined` when all chunks are processed.
      *
      * Without a `callback`: collects every chunk and resolves with an array
-     * of `VectorPoint` (one entry per chunk).
+     * of chunks (one typed-arrays object per chunk).
      *
      * @param {number}   chunkSize - Number of points per chunk.
-     * @param {function(VectorPoint): Promise<void>|void} [callback] - Called once per chunk.
-     * @returns {Promise<void|VectorPoint[]>}
+     * @param {function({count: number, get: function(number): object, [field: string]: TypedArray}): Promise<void>|void} [callback] - Called once per chunk.
+     * @returns {Promise<void|{count: number, get: function(number): object, [field: string]: TypedArray}[]>}
      *
      * @example
      * // streaming
      * await scan.ScanPoints(1000, (points) => {
-     *     console.log(`Received ${points.size()} points`);
+     *     console.log(`Received ${points.count} points`);
      * });
      *
      * // collect all chunks
