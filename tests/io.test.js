@@ -504,6 +504,30 @@ describe('SimpleWriter', () => {
         reader.Close()
     })
 
+    it('MultipleScans re-read a scan after reading another one', () => {
+        const filePath  = path.join(OUTPUT_DIR, 'MultipleScansReRead.e57')
+        const numPoints = 500
+        const writer    = new E57Writer(filePath)
+        for (const guid of ['re-read-0', 're-read-1']) {
+            const writerScan = testsUtils.makeScan(guid, numPoints)
+            writer.AddScanSync(writerScan)
+            writerScan.Destroy()
+        }
+        writer.Close()
+
+        const reader = testsUtils.openReader(filePath)
+        for (const scanIdx of [0, 1, 0]) {
+            let total = 0
+            reader.GetScan(scanIdx).ScanPoints(100, (chunk) => {
+                for (let i = 0; i < chunk.count; i++)
+                    assert.equal(Number(chunk.get(i).cartesianX), total + i)
+                total += chunk.count
+            })
+            assert.equal(total, numPoints)
+        }
+        reader.Close()
+    })
+
     it('SphericalCubePoints', () => {
         const filePath = path.join(OUTPUT_DIR, 'SphericalCubePoints.e57')
         const random = testsUtils.createRandom(42)

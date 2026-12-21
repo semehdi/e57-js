@@ -311,7 +311,7 @@ void E57Reader::mDestroyScanReader(int64_t scanIdx)
     }
 
     auto readerIt = this->mScanReaders.find(scanIdx);
-    if (readerIt != this->mScanReaders.end())
+    if (readerIt != this->mScanReaders.end() && readerIt->second)
         readerIt->second->close();
 }
 
