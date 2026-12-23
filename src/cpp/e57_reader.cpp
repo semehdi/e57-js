@@ -260,25 +260,9 @@ emscripten::val E57Reader::ReadImage(int64_t imageIdx)
 void E57Reader::mMakeScanReader(int64_t scanIdx, int64_t chunkSize)
 {
     for (auto& [idx, reader] : this->mScanReaders)
-    {
         if (idx != scanIdx && reader)
-        {
-            reader->close();
-            reader.reset();
-        }
-    }
-    
-    for (auto& [idx, ptr] : this->mScanDataPoints)
-    {
-        if (idx != scanIdx && ptr)
-        {
-            delete ptr;
-            ptr = nullptr;
-        }
-    }
+            this->ResetScanReader(idx);
 
-    // Staging buffer sized to one chunk (one read() per chunk). For a full-scan read
-    // it is capped, since reading stops at the end of the scan anyway.
     Data3D scanHeader = this->GetData3DHeader(scanIdx);
     const int64_t bufferSize = chunkSize < scanHeader.pointCount ? chunkSize : std::min<int64_t>(chunkSize, 1 << 16);
     scanHeader.pointCount = std::max<int64_t>(bufferSize, 1);
@@ -312,7 +296,10 @@ void E57Reader::mDestroyScanReader(int64_t scanIdx)
 
     auto readerIt = this->mScanReaders.find(scanIdx);
     if (readerIt != this->mScanReaders.end() && readerIt->second)
+    {
         readerIt->second->close();
+        readerIt->second.reset();
+    }
 }
 
 void E57Reader::Close()

@@ -14,6 +14,7 @@ function withGet(arrays) {
         return pt
     }
     arrays.delete = () => { for (const name of fields) arrays[name].free() }
+    arrays.size = () => arrays.count
     return arrays
 }
 
@@ -123,14 +124,20 @@ export class E57ReaderScan {
      */
     ScanPoints(chunkSize, callback, transform = true)
     {
+        if (!(chunkSize > 0))
+            throw new RangeError(`ScanPoints: chunkSize must be > 0 (got ${chunkSize})`);
+
         const scanPtsCount = Number(this.GetHeader().pointCount);
         const chunks = Math.ceil(scanPtsCount / chunkSize);
 
         if (callback) {
             for (let iChunk = 0; iChunk < chunks; iChunk++) {
                 const chunk = this.ReadPointsSync(chunkSize, transform);
-                callback(chunk);
-                chunk.delete();
+                try {
+                    callback(chunk);
+                } finally {
+                    chunk.delete();
+                }
             }
             return;
         }

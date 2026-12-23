@@ -528,6 +528,30 @@ describe('SimpleWriter', () => {
         reader.Close()
     })
 
+    it('MultipleScans partial read, switch scan, then read the first scan again', () => {
+        const filePath  = path.join(OUTPUT_DIR, 'MultipleScansPartialSwitch.e57')
+        const numPoints = 500
+        const writer    = new E57Writer(filePath)
+        for (const guid of ['partial-0', 'partial-1']) {
+            const writerScan = testsUtils.makeScan(guid, numPoints)
+            writer.AddScanSync(writerScan)
+            writerScan.Destroy()
+        }
+        writer.Close()
+
+        const reader = testsUtils.openReader(filePath)
+        reader.GetScan(0).ReadPointsSync(100).delete()
+        reader.GetScan(1).ReadPointsSync(100).delete()
+
+        // scan 0's reader was closed by scan 1: reading it again restarts from the beginning
+        const points = reader.GetScan(0).ReadPointsSync(numPoints)
+        assert.equal(points.count, numPoints)
+        for (let i = 0; i < points.count; i++)
+            assert.equal(Number(points.cartesianX[i]), i)
+        points.delete()
+        reader.Close()
+    })
+
     it('SphericalCubePoints', () => {
         const filePath = path.join(OUTPUT_DIR, 'SphericalCubePoints.e57')
         const random = testsUtils.createRandom(42)
