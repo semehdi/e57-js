@@ -529,26 +529,71 @@ describe('SimpleWriter', () => {
     })
 
     it('MultipleScans partial read, switch scan, then read the first scan again', () => {
-        const filePath  = path.join(OUTPUT_DIR, 'MultipleScansPartialSwitch.e57')
-        const numPoints = 500
-        const writer    = new E57Writer(filePath)
-        for (const guid of ['partial-0', 'partial-1']) {
-            const writerScan = testsUtils.makeScan(guid, numPoints)
+        const filePath   = path.join(OUTPUT_DIR, 'MultipleScansPartialSwitch.e57')
+        const scanCounts = [500, 300, 700, 250]
+        const chunkSize  = 100
+        const writer     = new E57Writer(filePath)
+
+        scanCounts.forEach((count, s) => {
+            const writerScan = new E57WriterScan()
+            writerScan.GetHeader().guid = `partial-${s}`
+            writerScan.GetHeader().pointFields.cartesianXField = true
+            writerScan.GetHeader().pointFields.cartesianYField = true
+            writerScan.GetHeader().pointFields.cartesianZField = true
+            for (let i = 0; i < count; i++) {
+                const pt = new E57.LibE57.Point()
+                pt.cartesianX = i; pt.cartesianY = s; pt.cartesianZ = 0
+                writerScan.AddPoint(pt)
+            }
             writer.AddScanSync(writerScan)
             writerScan.Destroy()
-        }
+        })
         writer.Close()
 
         const reader = testsUtils.openReader(filePath)
-        reader.GetScan(0).ReadPointsSync(100).delete()
-        reader.GetScan(1).ReadPointsSync(100).delete()
+        assert.equal(Number(reader.GetData3DCount()), scanCounts.length)
 
-        // scan 0's reader was closed by scan 1: reading it again restarts from the beginning
-        const points = reader.GetScan(0).ReadPointsSync(numPoints)
-        assert.equal(points.count, numPoints)
-        for (let i = 0; i < points.count; i++)
-            assert.equal(Number(points.cartesianX[i]), i)
-        points.delete()
+        const checkChunk = (chunk, s, start) => {
+            for (let i = 0; i < chunk.count; i++) {
+                assert.equal(Number(chunk.cartesianX[i]), start + i)
+                assert.equal(Number(chunk.cartesianY[i]), s)
+            }
+        }
+        const readChunk = (s, start) => {
+            const chunk = reader.GetScan(s).ReadPointsSync(chunkSize)
+            assert.equal(chunk.count, Math.min(chunkSize, scanCounts[s] - start))
+            checkChunk(chunk, s, start)
+            chunk.delete()
+        }
+        const readAll = (s) => {
+            for (let pos = 0; pos < scanCounts[s]; pos += chunkSize)
+                readChunk(s, pos)
+        }
+
+        readChunk(0, 0)
+        readChunk(1, 0)
+        readChunk(2, 0)
+        readChunk(2, 100)
+        readChunk(3, 0)
+
+        readAll(0)
+
+        readChunk(2, 0)
+        readChunk(1, 0)
+        readAll(2)
+
+        let start1 = 0
+        reader.GetScan(1).ScanPoints(chunkSize, (chunk) => {
+            checkChunk(chunk, 1, start1)
+            start1 += chunk.count
+        })
+        assert.equal(start1, scanCounts[1])
+
+        const points3 = reader.GetScan(3).ReadScanSync()
+        assert.equal(points3.count, scanCounts[3])
+        checkChunk(points3, 3, 0)
+        points3.delete()
+
         reader.Close()
     })
 
