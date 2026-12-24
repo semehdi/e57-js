@@ -1,7 +1,6 @@
 import { E57 } from "./e57_init.js"
 import { keepAlive } from "./utils.js"
 
-import path from "path"
 import fs from "fs"
 import sharp from "sharp"
 
@@ -385,7 +384,7 @@ export class E57Writer
     {
         const guid = crypto.randomUUID();
         this._bufferFileMemFSFilePath = "/" + guid + ".e57";
-        const inputFilePath = toBuffer ? this._bufferFileMemFSFilePath : path.join(E57.RootDir, path.resolve(filePath));
+        const inputFilePath = toBuffer ? this._bufferFileMemFSFilePath : E57.ToFsPath(filePath);
         this._writer = new E57.LibE57.E57Writer(inputFilePath);
         this._toBuffer = toBuffer;
     }

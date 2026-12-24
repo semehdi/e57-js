@@ -302,7 +302,7 @@ export class E57Reader {
      */
     constructor(filePath, isMemFS = false)
     {
-        const inputFilePath = isMemFS ? filePath : path.join(E57.RootDir, path.resolve(filePath));
+        const inputFilePath = isMemFS ? filePath : E57.ToFsPath(filePath);
         this._reader = new E57.LibE57.E57Reader(inputFilePath);
 
         var scansCount = this.GetData3DCount();

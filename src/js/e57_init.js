@@ -1,4 +1,5 @@
 import e57 from "../../build/libe57-js.js"
+import path from "path"
 
 /**
  * Static class that initialises the underlying Emscripten/WebAssembly module and
@@ -24,18 +25,41 @@ export class E57 {
      */
     static LibE57 = null;
 
-    /**
-     * Virtual root path under which the host filesystem is mounted inside the
-     * Emscripten NODEFS. All file paths passed to `E57Reader` / `E57Writer`
-     * constructors are automatically prefixed with this value.
-     *
-     * @type {string}
-     */
-    static RootDir = "/root ";
+    /** Host directory -> mount point in the Emscripten filesystem. */
+    static _mounts = new Map();
 
     /**
-     * Loads the WebAssembly module, mounts the host filesystem via NODEFS, and
-     * populates `E57.LibE57`. Safe to call multiple times — resolves immediately
+     * Returns the Emscripten filesystem path for a file of the host filesystem.
+     * The directory of the file is mounted (once) with NODEFS, so any path
+     * works on every platform, including any Windows drive.
+     *
+     * @param {string} filePath - Absolute or relative path on the host.
+     * @returns {string}
+     */
+    static ToFsPath(filePath)
+    {
+        const resolved = path.resolve(filePath);
+        const dir = path.dirname(resolved);
+
+        let mountPoint = E57._mounts.get(dir);
+        if (!mountPoint)
+        {
+            const FS = E57.LibE57.FS;
+            mountPoint = "/" + crypto.randomUUID();
+            FS.mkdir(mountPoint);
+            try {
+                FS.mount(FS.filesystems.NODEFS, { root: dir }, mountPoint);
+            } catch (e) {
+                FS.rmdir(mountPoint);
+                throw e;
+            }
+            E57._mounts.set(dir, mountPoint);
+        }
+        return mountPoint + "/" + path.basename(resolved);
+    }
+
+    /**
+     * Loads the WebAssembly module and populates `E57.LibE57`. Safe to call multiple times — resolves immediately
      * if the module is already initialised.
      *
      * @returns {Promise<void>} Resolves when the module is ready to use.
@@ -45,18 +69,10 @@ export class E57 {
      */
     static Init()
     {
-        const isBrowser = typeof window !== 'undefined';
-
         if (E57.LibE57 !== null)
             return Promise.resolve();
 
         return e57().then(function(e57Module) {
-            if (!isBrowser)
-            {
-                e57Module.FS.mkdir(E57.RootDir);
-                e57Module.FS.mount(e57Module.FS.filesystems.NODEFS, {root : '/'}, E57.RootDir);
-            }
-            
             E57.LibE57 = e57Module;
         });
     }
