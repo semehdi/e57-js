@@ -225,7 +225,7 @@ describe('SimpleWriter async', () => {
         reader.Close()
     })
 
-    it('AddImage bytes match source file size', async () => {
+    it('AddImage bytes match source file size and Save appends the extension', async () => {
         const filePath = path.join(OUTPUT_DIR, 'AsyncImageBytes.e57')
         const writer = new E57Writer(filePath)
         const image = new E57WriterImage(
@@ -240,6 +240,12 @@ describe('SimpleWriter async', () => {
 
         const sourceSize = fs.statSync(IMAGE_PATH).size
         assert.equal(Number(bytes), sourceSize)
+
+        // Save() on a path without extension appends the right one
+        const reader = testsUtils.openReader(filePath)
+        await reader.GetImage(0).Save(path.join(OUTPUT_DIR, 'SavedImage'))
+        reader.Close()
+        assert.deepEqual(fs.readFileSync(path.join(OUTPUT_DIR, 'SavedImage.jpeg')), fs.readFileSync(IMAGE_PATH))
     })
 
     it('AddImage with rotation', async () => {
