@@ -272,7 +272,7 @@ export class E57ReaderImage
             throw new Error('Save() is not available in the browser — use ReadImage() to get a Uint8Array instead')
 
         const outExtension = this.Extension();
-        const newFilePath = filePath.replace(path.extname(filePath), outExtension);
+        const newFilePath = path.join(path.dirname(filePath), path.basename(filePath, path.extname(filePath)) + outExtension);
         return this.ReadImage().then((imgData) => {
             return fs.promises.writeFile(newFilePath, imgData).then(() => {
                 this.Release(imgData)
